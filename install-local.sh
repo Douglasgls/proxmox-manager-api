@@ -2,10 +2,13 @@
 set -e
 
 # ============================================================
-# CONFIGURAÇÃO DA CLOUD LOCAL (Altere o IP abaixo facilmente)
+# CONFIGURAÇÃO DA CLOUD LOCAL E BRANCHES (Altere facilmente)
 # ============================================================
 LOCAL_CLOUD_IP="${LOCAL_CLOUD_IP:-192.168.0.181}"
 CLOUD_URL="https://${LOCAL_CLOUD_IP}/api"
+
+BACKEND_BRANCH="${BACKEND_BRANCH:-teste}"
+FRONTEND_BRANCH="${FRONTEND_BRANCH:-teste}"
 
 # ============================================================
 # Configuração da aplicação (Single Server Deployment)
@@ -20,7 +23,7 @@ BACKEND_DIR="$APP_DIR/backend"
 FRONTEND_DIR="$BACKEND_DIR/static"
 
 BACKEND_REPO="https://github.com/Douglasgls/proxmox-manager-api.git"
-FRONTEND_RELEASE_URL="https://github.com/Douglasgls/proxmox-manager-app/releases/latest/download/dist.zip"
+FRONTEND_REPO="https://github.com/Douglasgls/proxmox-manager-app.git"
 
 BACKEND_SERVICE="agent-proxmox.service"
 
@@ -77,6 +80,8 @@ get_server_ip() {
 
     log "IP do servidor Proxmox detectado: $SERVER_IP"
     log "Cloud Local configurada para:     $CLOUD_URL"
+    log "Branch do Backend (API):          $BACKEND_BRANCH"
+    log "Branch do Frontend (App):         $FRONTEND_BRANCH"
 }
 
 sync_system_clock() {
@@ -359,20 +364,21 @@ install_uv() {
 }
 
 clone_backend() {
-    log "Preparando backend..."
+    log "Preparando backend (branch: $BACKEND_BRANCH)..."
     if [ -d "$BACKEND_DIR/.git" ]; then
-        log "Backend já existe. Forçando atualização para garantir estado limpo..."
+        log "Backend já existe. Atualizando para a branch $BACKEND_BRANCH..."
         cd "$BACKEND_DIR"
-        git fetch --all
-        git reset --hard origin/main
+        git remote set-branches origin '*' || true
+        git fetch --all --prune
+        git checkout -B "$BACKEND_BRANCH" "origin/$BACKEND_BRANCH"
     else
         if [ -d "$BACKEND_DIR" ]; then
             log "Diretório do backend existe mas não é um repositório git. Recriando..."
             rm -rf "$BACKEND_DIR"
         fi
-        git clone "$BACKEND_REPO" "$BACKEND_DIR"
+        git clone -b "$BACKEND_BRANCH" "$BACKEND_REPO" "$BACKEND_DIR"
     fi
-    log "Backend disponível em $BACKEND_DIR."
+    log "Backend disponível em $BACKEND_DIR (branch: $BACKEND_BRANCH)."
 }
 
 install_backend_dependencies() {
@@ -394,30 +400,54 @@ run_database_migrations() {
 }
 
 # ============================================================
-# Frontend Estático
+# Frontend Estático (Compilado da branch: $FRONTEND_BRANCH)
 # ============================================================
 
+install_node() {
+    log "Verificando Node.js para compilação do frontend..."
+    if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
+        NODE_MAJOR=$(node -v | tr -d 'v' | cut -d'.' -f1)
+        if [ "$NODE_MAJOR" -ge 20 ]; then
+            log "Node.js $(node -v) já está instalado."
+            return
+        fi
+    fi
+
+    log "Instalando Node.js 22 LTS via NodeSource..."
+    curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+    apt-get install -y nodejs
+    log "Node.js instalado com sucesso: $(node -v)"
+}
+
 install_frontend() {
-    log "Instalando Frontend Estático..."
+    log "Instalando Frontend Estático a partir da branch '$FRONTEND_BRANCH'..."
+    install_node
+
+    local FRONTEND_TEMP_DIR="/tmp/frontend_local_build"
+    rm -rf "$FRONTEND_TEMP_DIR"
+    mkdir -p "$FRONTEND_TEMP_DIR"
+
+    log "Clonando frontend (branch: $FRONTEND_BRANCH)..."
+    git clone --depth 1 -b "$FRONTEND_BRANCH" "$FRONTEND_REPO" "$FRONTEND_TEMP_DIR"
+
+    cd "$FRONTEND_TEMP_DIR"
+    log "Instalando dependências do frontend (npm install)..."
+    npm install
+
+    log "Configurando variáveis de ambiente do frontend..."
+    echo "VITE_API_URL=/api" > .env.production
+    echo "VITE_WS_URL=" >> .env.production
+
+    log "Compilando frontend (npm run build)..."
+    npm run build
+
+    log "Copiando build para $FRONTEND_DIR..."
     mkdir -p "$FRONTEND_DIR"
-    
-    log "Fazendo download do artefato mais recente do frontend..."
-    if ! curl -fsSL "$FRONTEND_RELEASE_URL" -o /tmp/dist.zip; then
-        error "Falha ao baixar o arquivo frontend. A URL pode estar incorreta ou a release não possui o arquivo."
-    fi
-    
-    # Extrair os arquivos para uma pasta temporária para resolver o problema da pasta 'dist' interna
-    rm -rf /tmp/frontend_extract
-    unzip -o /tmp/dist.zip -d /tmp/frontend_extract/ > /dev/null
-    
-    # O ZIP do vite joga os arquivos dentro de uma subpasta 'dist'. Precisamos mover apenas o conteúdo.
-    if [ -d "/tmp/frontend_extract/dist" ]; then
-        cp -r /tmp/frontend_extract/dist/* "$FRONTEND_DIR/"
-    else
-        cp -r /tmp/frontend_extract/* "$FRONTEND_DIR/"
-    fi
-    
-    rm -rf /tmp/frontend_extract /tmp/dist.zip
+    rm -rf "$FRONTEND_DIR"/*
+    cp -r "$FRONTEND_TEMP_DIR/dist"/* "$FRONTEND_DIR/"
+
+    rm -rf "$FRONTEND_TEMP_DIR"
+    log "Frontend compilado e copiado para $FRONTEND_DIR com sucesso."
 }
 
 # ============================================================
@@ -451,26 +481,37 @@ EOF
 }
 
 start_backend_service() {
-    log "Iniciando Agent..."
+    log "Iniciando Agent ($BACKEND_SERVICE)..."
     systemctl restart "$BACKEND_SERVICE"
-    sleep 3
-
-    if ! systemctl is-active --quiet "$BACKEND_SERVICE"; then
-        journalctl -u "$BACKEND_SERVICE" --no-pager -n 50
-        error "Agent não iniciou corretamente."
-    fi
-    log "Agent iniciado com sucesso."
+    log "Serviço acionado."
 }
 
 check_backend_service() {
-    log "Verificando Health Check do Agent..."
-    if ! curl -fsS "http://127.0.0.1:$BACKEND_PORT/api/health" >/dev/null; then
-        log "Health check via /api/health falhou (ou rota não existe). Tentando porta HTTP pura..."
-        if ! curl -fsS "http://127.0.0.1:$BACKEND_PORT" >/dev/null; then
-            error "Agent não está respondendo na porta $BACKEND_PORT."
+    log "Aguardando e verificando Health Check do Agent na porta $BACKEND_PORT..."
+    local max_attempts=20
+    local attempt=1
+
+    while [ $attempt -le $max_attempts ]; do
+        if ! systemctl is-active --quiet "$BACKEND_SERVICE"; then
+            echo ""
+            journalctl -u "$BACKEND_SERVICE" --no-pager -n 50
+            error "O serviço $BACKEND_SERVICE parou de responder durante a inicialização."
         fi
-    fi
-    log "Health check OK."
+
+        if curl -fsS "http://127.0.0.1:$BACKEND_PORT/api/health" >/dev/null 2>&1 || curl -fsS "http://127.0.0.1:$BACKEND_PORT" >/dev/null 2>&1; then
+            echo ""
+            log "Health check OK! Agent respondendo com sucesso na porta $BACKEND_PORT."
+            return 0
+        fi
+
+        echo -n "."
+        sleep 2
+        attempt=$((attempt + 1))
+    done
+
+    echo ""
+    journalctl -u "$BACKEND_SERVICE" --no-pager -n 50
+    error "Agent não respondeu na porta $BACKEND_PORT após 40 segundos de inicialização."
 }
 
 main() {
@@ -488,11 +529,11 @@ main() {
     # 2. Certificado CA da Cloud Local
     configure_local_ca
 
-    # 3. Prepara o Backend (Git Clone) primeiro para que a pasta fique vazia para o Git
+    # 3. Prepara o Backend (Git Clone - branch configurada)
     install_uv
     clone_backend
 
-    # 4. Frontend Estático (Agora a pasta do backend já existe e podemos extrair o dist lá dentro)
+    # 4. Compila e instala o Frontend (branch configurada)
     install_frontend
 
     # 5. Configura, instala dependências e sobe o Agent (Backend)
@@ -509,6 +550,7 @@ main() {
     echo
     echo "• Painel Local Proxmox: http://$SERVER_IP:$BACKEND_PORT"
     echo "• Apontando para Cloud: $CLOUD_URL"
+    echo "• Branch Backend/Front: $BACKEND_BRANCH / $FRONTEND_BRANCH"
     echo "• Arquivo de Config:    $BACKEND_CONFIG_FILE"
     echo
 }
