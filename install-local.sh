@@ -79,30 +79,60 @@ get_server_ip() {
     log "Cloud Local configurada para:     $CLOUD_URL"
 }
 
+sync_system_clock() {
+    log "Sincronizando relógio da VM (evita erros de certificado SSL e assinatura APT após snapshot)..."
+
+    # Tenta pegar a data/hora UTC via HTTP da Cloud Local (com -k) ou do repositório Debian (HTTP puro)
+    REMOTE_DATE=$(curl -sIk "https://${LOCAL_CLOUD_IP}" | grep -i '^date:' | sed 's/^[Dd]ate: //;s/\r//')
+    if [ -z "$REMOTE_DATE" ]; then
+        REMOTE_DATE=$(curl -sI "http://deb.debian.org" | grep -i '^date:' | sed 's/^[Dd]ate: //;s/\r//')
+    fi
+
+    if [ -n "$REMOTE_DATE" ]; then
+        date -u -s "$REMOTE_DATE" >/dev/null 2>&1 || true
+        log "Relógio atualizado para: $(date)"
+    else
+        warn "Não foi possível obter a data via HTTP. Mantendo relógio atual: $(date)"
+    fi
+
+    timedatectl set-ntp true 2>/dev/null || true
+}
+
 # ============================================================
 # Certificados TLS da Cloud Local (Caddy Root CA)
 # ============================================================
 
 configure_local_ca() {
-    log "Verificando certificado Root CA da Cloud Local ($LOCAL_CLOUD_IP)..."
+    log "Instalando certificado Root CA da Cloud Local ($LOCAL_CLOUD_IP)..."
 
-    # Se o usuário copiou o caddy-root.crt para a pasta atual ou /tmp, instala automaticamente
+    # Se houver um caddy-root.crt na pasta atual ou em /tmp, prioriza ele;
+    # caso contrário, usa o certificado Root CA embutido da Cloud Local
     if [ -f "./caddy-root.crt" ]; then
-        log "Certificado ./caddy-root.crt encontrado no diretório atual. Copiando para /usr/local/share/ca-certificates/..."
+        log "Usando ./caddy-root.crt do diretório atual..."
         cp "./caddy-root.crt" /usr/local/share/ca-certificates/caddy-root.crt
     elif [ -f "/tmp/caddy-root.crt" ]; then
-        log "Certificado /tmp/caddy-root.crt encontrado. Copiando para /usr/local/share/ca-certificates/..."
+        log "Usando /tmp/caddy-root.crt..."
         cp "/tmp/caddy-root.crt" /usr/local/share/ca-certificates/caddy-root.crt
+    elif [ ! -f "/usr/local/share/ca-certificates/caddy-root.crt" ]; then
+        log "Gravando certificado caddy-root.crt em /usr/local/share/ca-certificates/..."
+        cat > /usr/local/share/ca-certificates/caddy-root.crt <<'EOF'
+-----BEGIN CERTIFICATE-----
+MIIBozCCAUqgAwIBAgIRAJdfXti9RqT9YP9H4S7Y4aIwCgYIKoZIzj0EAwIwMDEu
+MCwGA1UEAxMlQ2FkZHkgTG9jYWwgQXV0aG9yaXR5IC0gMjAyNiBFQ0MgUm9vdDAe
+Fw0yNjExMDMxODE0MTRaFw0zNjA5MTExODE0MTRaMDAxLjAsBgNVBAMTJUNhZGR5
+IExvY2FsIEF1dGhvcml0eSAtIDIwMjYgRUNDIFJvb3QwWTATBgcqhkjOPQIBBggq
+hkjOPQMBBwNCAATkolmvtL8pr9y7qOa22d8ZyNC8B594OsYQwNVrcAqqdTVsy01p
+kDbNWn/+YQGvKiy4dY5Y7ga7VcgXbevj6gSLo0UwQzAOBgNVHQ8BAf8EBAMCAQYw
+EgYDVR0TAQH/BAgwBgEB/wIBATAdBgNVHQ4EFgQU8QkWytjGCXNLf3mNo6IM8loq
+1DswCgYIKoZIzj0EAwIDRwAwRAIgCFzGEUG9TXFmpaLBWo1U5ZKy/9wo8cdPuShk
+9HB9o8cCIADr77k64+IIOKuiYbe5cUgXqAFL1Zi0zMF2oQ23HCNb
+-----END CERTIFICATE-----
+EOF
     fi
 
-    if [ -f "/usr/local/share/ca-certificates/caddy-root.crt" ]; then
-        log "Atualizando cadeia de certificados do sistema (update-ca-certificates)..."
-        update-ca-certificates
-    else
-        warn "O arquivo 'caddy-root.crt' ainda não está em /usr/local/share/ca-certificates/."
-        warn "Lembre-se de copiá-lo da máquina da Cloud Local:"
-        warn "  scp docker/certs/caddy-root.crt root@$SERVER_IP:/usr/local/share/ca-certificates/ && ssh root@$SERVER_IP update-ca-certificates"
-    fi
+    chmod 644 /usr/local/share/ca-certificates/caddy-root.crt
+    log "Atualizando cadeia de certificados do sistema (update-ca-certificates)..."
+    update-ca-certificates
 }
 
 # ============================================================
@@ -449,10 +479,13 @@ main() {
     prepare_directories
     get_server_ip
 
+    # 0. Sincroniza o relógio do Proxmox (corrige erro de SSL/APT quando a VM volta de snapshot)
+    sync_system_clock
+
     # 1. Banco
     install_database_stack
 
-    # 2. Certificado CA da Cloud Local (se presente)
+    # 2. Certificado CA da Cloud Local
     configure_local_ca
 
     # 3. Prepara o Backend (Git Clone) primeiro para que a pasta fique vazia para o Git
@@ -481,4 +514,3 @@ main() {
 }
 
 main "$@"
-
