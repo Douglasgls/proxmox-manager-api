@@ -26,12 +26,20 @@ def save_config(
     service: AgentConfigService = Depends(get_agent_config_service)
 ):
     """Valida a conexão com o Proxmox e, se sucesso, salva ou atualiza a configuração do Agent."""
+    existing = service.get_credentials()
+    token_to_use = (data.proxmox_token_value or "").strip()
+
+    # Se o token não foi informado (ex.: atualização parcial de templates/storage) e já existe config,
+    # reaproveita o token salvo no banco para a validação.
+    if not token_to_use and existing and existing.get("token_value"):
+        token_to_use = existing["token_value"]
+
     try:
         client = ProxmoxClient(
             host=data.proxmox_host,
             user=data.proxmox_user,
             token_name=data.proxmox_token_name,
-            token_value=data.proxmox_token_value,
+            token_value=token_to_use,
             node=data.proxmox_node,
         )
         # Validate connection before saving

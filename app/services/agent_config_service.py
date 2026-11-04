@@ -46,7 +46,16 @@ class AgentConfigService:
 
     def save_config(self, data: AgentConfigUpdate) -> AgentConfigResponse:
         config = self.repository.get_config()
-        encrypted_token = encrypt(data.proxmox_token_value)
+        token_val = (data.proxmox_token_value or "").strip()
+
+        # Se um novo token foi fornecido, criptografa o novo valor.
+        # Caso contrário, mantém o token criptografado já existente no banco.
+        if token_val:
+            encrypted_token = encrypt(token_val)
+        elif config and config.proxmox_token_value:
+            encrypted_token = config.proxmox_token_value
+        else:
+            encrypted_token = ""
         
         if config:
             config.proxmox_host = data.proxmox_host
@@ -54,10 +63,8 @@ class AgentConfigService:
             config.proxmox_token_name = data.proxmox_token_name
             config.proxmox_token_value = encrypted_token
             config.proxmox_node = data.proxmox_node
-            if data.default_storage is not None:
-                config.default_storage = data.default_storage
-            if data.default_template is not None:
-                config.default_template = data.default_template
+            config.default_storage = data.default_storage
+            config.default_template = data.default_template
             
             self.repository.update(config)
         else:
