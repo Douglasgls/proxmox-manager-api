@@ -85,8 +85,8 @@ def db(engine):
 
 
 @pytest.fixture(scope="function")
-def client(db):
-    """Cliente HTTP de teste para FastAPI com injeção de dependência do banco."""
+def client(db, mock_proxmox):
+    """Cliente HTTP de teste para FastAPI com injeção de dependência do banco e Proxmox mockado."""
     def override_get_db():
         try:
             yield db
@@ -94,6 +94,7 @@ def client(db):
             pass
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_proxmox_client] = lambda: mock_proxmox
     with TestClient(app, raise_server_exceptions=True) as test_client:
         yield test_client
     app.dependency_overrides.clear()
