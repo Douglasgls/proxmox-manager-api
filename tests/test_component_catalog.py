@@ -233,19 +233,19 @@ class TestComponentsAPI(unittest.TestCase):
         self.db.close()
 
     def test_get_components_list(self):
-        response = self.client.get("/components")
+        response = self.client.get("/api/components")
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(len(data), 9)
 
     def test_get_components_by_category(self):
-        response = self.client.get("/components?category=docker_apps")
+        response = self.client.get("/api/components?category=docker_apps")
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(len(data), 6)
 
     def test_get_component_by_slug(self):
-        response = self.client.get("/components/filegator")
+        response = self.client.get("/api/components/filegator")
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["slug"], "filegator")

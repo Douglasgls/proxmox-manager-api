@@ -1,7 +1,4 @@
-from fastapi import APIRouter
-from fastapi import BackgroundTasks
-from fastapi import Depends
-from fastapi import status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 
 from app.dto.request.create_container import (
     CreateContainerDTO,
@@ -19,6 +16,7 @@ from app.dto.response.container import (
 )
 
 from app.core.dependencies import (
+    get_db,
     get_container_service,
     get_container_creation_workflow,
     get_job_service,
@@ -39,7 +37,13 @@ from app.security.dependencies import get_current_user
 from app.models.user import User
 
 from app.access.manager import AccessTokenManager
-from app.access.dto import AccessTokenCreateResponseDTO, AccessTokenMetadataDTO
+from app.access.dto import (
+    AccessTokenCreateResponseDTO,
+    AccessTokenCreateRequestDTO,
+    AccessTokenMetadataDTO,
+    ClientConnectionDTO,
+)
+from sqlalchemy.orm import Session
 
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
@@ -247,6 +251,24 @@ def tailscale_setup(
     job_service = Depends(get_job_service),
     tailscale_manager_factory = Depends(get_tailscale_manager),
 ):
+    from app.database.session import SessionLocal
+    from app.cloud.repository import AgentSettingsRepository
+    from app.cloud.manager import cloud_manager
+
+    with SessionLocal() as db:
+        settings = AgentSettingsRepository(db).get()
+        if not settings or not settings.environment_token_encrypted:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A Cloud Control Plane não está vinculada. Vincule o Agent à Cloud para permitir acesso remoto.",
+            )
+
+    if not (cloud_manager.connection_manager and cloud_manager.connection_manager._ws_client and cloud_manager.connection_manager._ws_client.is_connected):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A Cloud Control Plane está desconectada. Restabeleça a conexão para permitir acesso remoto.",
+        )
+
     # Verify container exists
     container = container_service.get(id)
     
@@ -276,9 +298,47 @@ def tailscale_setup(
 )
 def create_access_token(
     id: str,
-    manager: AccessTokenManager = Depends(get_access_token_manager)
+    dto: AccessTokenCreateRequestDTO | None = None,
+    manager: AccessTokenManager = Depends(get_access_token_manager),
+    container_service: ContainerService = Depends(get_container_service),
 ):
-    return manager.create_token(id)
+    try:
+        container_service.get(id)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Container '{id}' não encontrado",
+        )
+
+    from app.database.session import SessionLocal
+    from app.cloud.repository import AgentSettingsRepository
+    from app.cloud.manager import cloud_manager
+
+    with SessionLocal() as db:
+        settings = AgentSettingsRepository(db).get()
+        if not settings or not settings.environment_token_encrypted:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A Cloud Control Plane não está vinculada. Vincule o Agent à Cloud para gerar tokens de acesso.",
+            )
+
+    if not (cloud_manager.connection_manager and cloud_manager.connection_manager._ws_client and cloud_manager.connection_manager._ws_client.is_connected):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A Cloud Control Plane está desconectada. Restabeleça a conexão para gerar tokens de acesso.",
+        )
+
+    expires_in_days = dto.expires_in_days if dto else None
+    expires_in_hours = dto.expires_in_hours if dto else None
+    expires_in_minutes = dto.expires_in_minutes if dto else None
+    description = dto.description if dto else None
+    return manager.create_token(
+        container_id=id,
+        description=description,
+        expires_in_days=expires_in_days,
+        expires_in_hours=expires_in_hours,
+        expires_in_minutes=expires_in_minutes,
+    )
 
 
 @router.get(
@@ -287,9 +347,60 @@ def create_access_token(
 )
 def get_access_tokens(
     id: str,
-    manager: AccessTokenManager = Depends(get_access_token_manager)
+    manager: AccessTokenManager = Depends(get_access_token_manager),
+    container_service: ContainerService = Depends(get_container_service),
 ):
+    try:
+        container_service.get(id)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Container '{id}' não encontrado",
+        )
+
     return manager.list_tokens_metadata(id)
+
+
+@router.get(
+    "/containers/{id}/connections",
+    response_model=list[ClientConnectionDTO],
+)
+def get_container_connections(
+    id: str,
+    db: Session = Depends(get_db),
+    container_service: ContainerService = Depends(get_container_service),
+):
+    try:
+        container_service.get(id)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Container '{id}' não encontrado",
+        )
+
+    from app.models.client_connection import ClientConnection
+    from sqlalchemy import or_
+
+    connections = (
+        db.query(ClientConnection)
+        .filter(or_(ClientConnection.container_id == id, ClientConnection.container_id.is_(None)))
+        .order_by(ClientConnection.online.desc(), ClientConnection.last_seen.desc())
+        .all()
+    )
+
+    from app.access.manager import _ensure_utc
+    return [
+        ClientConnectionDTO(
+            id=c.id,
+            hostname=c.hostname,
+            tailscale_ip=c.tailscale_ip,
+            online=c.online,
+            status=c.status,
+            last_seen=_ensure_utc(c.last_seen),
+            created_at=_ensure_utc(c.created_at),
+        )
+        for c in connections
+    ]
 
 
 @router.post(
