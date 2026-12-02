@@ -52,10 +52,11 @@ class AccessTokenManager:
         
     def list_tokens_metadata(self, container_id: str) -> list[AccessTokenMetadataDTO]:
         tokens = self.service.list_by_container(container_id)
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        now_utc = datetime.now(timezone.utc)
         changed = False
         for t in tokens:
-            if t.active and t.expires_at < now:
+            exp_utc = _ensure_utc(t.expires_at)
+            if t.active and exp_utc is not None and exp_utc < now_utc:
                 t.active = False
                 changed = True
         if changed:
