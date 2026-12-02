@@ -1,6 +1,9 @@
+import logging
 from datetime import datetime, timezone
 from app.access.service import AccessTokenService
 from app.access.dto import AccessTokenCreateResponseDTO, AccessTokenMetadataDTO
+
+logger = logging.getLogger(__name__)
 
 
 def _ensure_utc(dt: datetime | None) -> datetime | None:
@@ -59,7 +62,12 @@ class AccessTokenManager:
             try:
                 self.service.repository.session.commit()
             except Exception:
-                pass
+                self.service.repository.session.rollback()
+                logger.exception(
+                    "Falha ao persistir expiração automática de tokens do container %s",
+                    container_id,
+                )
+                raise
         
         return [
             AccessTokenMetadataDTO(

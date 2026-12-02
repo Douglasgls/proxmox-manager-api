@@ -28,11 +28,14 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
 
-      - name: Set up Python
-        run: uv python install
+      - name: Set up Python 3.13
+        run: |
+          uv python install 3.13
+          uv python find 3.13
 
       - name: Install dependencies
-        run: uv sync --locked --group dev
+        run: uv sync --locked --group dev --python 3.13
 
       - name: Run tests
         run: uv run pytest -v
+

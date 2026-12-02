@@ -3,7 +3,7 @@ import base64
 from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -28,6 +28,19 @@ test_engine = create_engine(
     connect_args={"check_same_thread": False},
     poolclass=StaticPool,
 )
+
+
+@event.listens_for(test_engine, "connect")
+def _set_sqlite_isolation_level(dbapi_connection, connection_record):
+    # Necessário no pysqlite para que SAVEPOINT/ROLLBACK do SQLAlchemy funcionem corretamente.
+    dbapi_connection.isolation_level = None
+
+
+@event.listens_for(test_engine, "begin")
+def _emit_sqlite_begin(conn):
+    conn.exec_driver_sql("BEGIN")
+
+
 Base.metadata.create_all(bind=test_engine)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
 
@@ -50,14 +63,25 @@ def engine():
 
 @pytest.fixture(scope="function")
 def db(engine):
-    """Fornece uma sessão de banco de dados limpa para cada teste."""
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
+    """Fornece uma sessão isolada por transação com rollback ao final de cada teste."""
+    connection = engine.connect()
+    transaction = connection.begin()
+    TestingSessionLocal.configure(
+        bind=connection,
+        join_transaction_mode="create_savepoint",
+    )
     session = TestingSessionLocal()
     try:
         yield session
     finally:
         session.close()
+        TestingSessionLocal.configure(
+            bind=engine,
+            join_transaction_mode="conditional_savepoint",
+        )
+        if transaction.is_active:
+            transaction.rollback()
+        connection.close()
 
 
 @pytest.fixture(scope="function")
