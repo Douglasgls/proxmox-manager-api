@@ -92,7 +92,7 @@ Para obter os dados do Proxmox:
 * **`JWT_SECRET_KEY`:** Chave secreta usada para assinar e validar tokens JWT locais.
   * *Como gerar:* Execute no terminal: `openssl rand -hex 32`
 * **`JWT_ALGORITHM`:** Algoritmo de criptografia (padrão: `HS256`).
-* **`ACCESS_TOKEN_EXPIRE_MINUTES`:** Tempo de expiração do Token de Acesso em minutos (ex: `15`).
+* **`ACCESS_TOKEN_EXPIRE_MINUTES`:** Tempo de expiração do Token de Acesso em minutos (ex: `60`).
 * **`REFRESH_TOKEN_EXPIRE_DAYS`:** Tempo de expiração do Refresh Token em dias (ex: `7`).
 
 ---
@@ -121,7 +121,7 @@ PROXMOX_DEFAULT_STORAGE=local-lvm
 # Configurações de Autenticação JWT
 JWT_SECRET_KEY=sua_chave_secreta_jwt_super_segura_aqui
 JWT_ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=15
+ACCESS_TOKEN_EXPIRE_MINUTES=60
 REFRESH_TOKEN_EXPIRE_DAYS=7
 
 # Conexão com o Cloud Control Plane
