@@ -16,7 +16,7 @@ class AgentConfigUpdate(BaseModel):
     proxmox_host: str
     proxmox_user: str
     proxmox_token_name: str
-    proxmox_token_value: str
+    proxmox_token_value: Optional[str] = ""
     proxmox_node: str
     default_storage: Optional[str] = None
     default_template: Optional[str] = None
