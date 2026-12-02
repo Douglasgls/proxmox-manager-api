@@ -232,8 +232,10 @@ class TestPhase2API(unittest.TestCase):
 
         mock_user = MagicMock(spec=User)
         mock_user.id = "user-123"
+        from app.core.dependencies import get_proxmox_client
         app.dependency_overrides[get_current_user] = lambda: mock_user
         app.dependency_overrides[get_db] = lambda: self.db
+        app.dependency_overrides[get_proxmox_client] = lambda: MagicMock()
 
         self.client = TestClient(app)
 
@@ -247,7 +249,7 @@ class TestPhase2API(unittest.TestCase):
             "password": "secretpassword",
             "components": ["git", "django_invalid_slug"]
         }
-        response = self.client.post("/containers", json=payload)
+        response = self.client.post("/api/containers", json=payload)
         self.assertEqual(response.status_code, 400)
         self.assertIn("Componente(s) não disponível(is)", response.json()["detail"])
 
@@ -276,7 +278,7 @@ class TestPhase2API(unittest.TestCase):
                 }
             ]
         }
-        response = self.client.post(f"/containers/{container.id}/components", json=payload)
+        response = self.client.post(f"/api/containers/{container.id}/components", json=payload)
         self.assertEqual(response.status_code, 202)
         data = response.json()
         self.assertIn("job_id", data)

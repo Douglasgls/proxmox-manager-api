@@ -181,7 +181,7 @@ class TestDockerAppsAPIAndSync(unittest.TestCase):
         self.assertIn("jellyfin", slugs)
 
     def test_get_components_api_returns_metadata(self):
-        response = self.client.get("/components?category=docker_apps")
+        response = self.client.get("/api/components?category=docker_apps")
         self.assertEqual(response.status_code, 200)
 
         data = response.json()
