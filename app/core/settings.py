@@ -1,7 +1,25 @@
 import os
+import re
 from dataclasses import dataclass
 
 from dotenv import load_dotenv
+
+DEFAULT_TAILSCALE_VERSION = "1.106.4"
+_SAFE_PACKAGE_VERSION_RE = re.compile(r"^[0-9A-Za-z.+:~-]+$")
+
+
+def get_tailscale_version() -> str:
+    """Retorna a versão pinada do pacote Tailscale a instalar nos containers LXC."""
+    load_dotenv()
+    raw_version = os.getenv("TAILSCALE_VERSION")
+    version = raw_version.strip() if raw_version else DEFAULT_TAILSCALE_VERSION
+    if not version:
+        version = DEFAULT_TAILSCALE_VERSION
+    if not _SAFE_PACKAGE_VERSION_RE.fullmatch(version):
+        raise RuntimeError(
+            f"Invalid TAILSCALE_VERSION value: {version!r}"
+        )
+    return version
 
 
 @dataclass(frozen=True)
@@ -10,6 +28,7 @@ class Settings:
     jwt_algorithm: str
     access_token_expire_minutes: int
     refresh_token_expire_days: int
+    tailscale_version: str = DEFAULT_TAILSCALE_VERSION
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -40,6 +59,7 @@ class Settings:
                 refresh_token_expire_days=int(
                     values["REFRESH_TOKEN_EXPIRE_DAYS"]
                 ),
+                tailscale_version=get_tailscale_version(),
             )
             if (
                 settings.access_token_expire_minutes <= 0

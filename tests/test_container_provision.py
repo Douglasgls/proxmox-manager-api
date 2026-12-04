@@ -48,6 +48,7 @@ class TestContainerProvisionPayloadDTO(unittest.TestCase):
             "published_container_id": "917ab690-fb08-4370-97af-107708541ebc",
             "api_local_container_id": "400a8b61-53ed-4591-8c1b-d638fd39acac",
             "container_number": 100,
+            "tailscale_hostname": "arquivos-100-55feda",
             "preauth_key": "hskey-auth-plHj4V-PNKMG-WTnbSOt6daRu4vI7EqQLoK5kPWebD9ZkQHMoZ-UZNpSfQ-22lGk7-KrqTrNJvSYP",
             "headscale_url": "http://localhost:8080",
             "headscale_user": "env_cb39d4a9-3bca-42b8-8908-a1503aaa53a7"
@@ -57,6 +58,7 @@ class TestContainerProvisionPayloadDTO(unittest.TestCase):
         self.assertEqual(dto.login_server, "http://localhost:8080")
         self.assertEqual(dto.auth_key, "hskey-auth-plHj4V-PNKMG-WTnbSOt6daRu4vI7EqQLoK5kPWebD9ZkQHMoZ-UZNpSfQ-22lGk7-KrqTrNJvSYP")
         self.assertEqual(dto.container_number, 100)
+        self.assertEqual(dto.tailscale_hostname, "arquivos-100-55feda")
 
 
     def test_invalid_payload_missing_fields(self):
@@ -284,6 +286,46 @@ class TestContainerProvisionService(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(received_events[0], ContainerProvisionCompleted)
         self.assertEqual(received_events[0].container_id, "c1")
         self.assertEqual(received_events[0].request_id, "req-1")
+
+    async def test_provision_container_prioritizes_tailscale_hostname(self):
+        container = MagicMock(spec=Container)
+        container.id = "c1"
+        container.name = "arquivos"
+        container.container_number = 100
+        container.status = "running"
+        container.tailscale_node = MagicMock(spec=TailscaleNode)
+        self.service.container_repo.get = MagicMock(return_value=container)
+
+        payload = ContainerProvisionPayloadDTO(
+            request_id="req-2",
+            environment_id="env-1",
+            container_id="c1",
+            login_server="https://vpn.douglaspaz.site",
+            auth_key="tskey-auth-key",
+            tailscale_hostname="arquivos-100-55feda",
+        )
+
+        await self.service.provision_container(payload)
+
+        call_kwargs = self.ts_provision_service.provision.call_args.kwargs
+        self.assertEqual(call_kwargs["params"].hostname, "arquivos-100-55feda")
+
+    def test_exec_tailscale_up_includes_reset_and_hostname(self):
+        from app.tailscale.service import TailscaleService
+        mock_session = MagicMock()
+        mock_session.exec.return_value = MagicMock(exit_code=0, stdout="ok", stderr="")
+        ts = TailscaleService(mock_session)
+        params = TailscaleProvisionParams(
+            login_server="https://vpn.douglaspaz.site",
+            auth_key="tskey-auth-secret",
+            hostname="arquivos-100-55feda",
+        )
+        ts.exec_tailscale_up(params)
+        executed_cmd = mock_session.exec.call_args[0][0]
+        self.assertIn("--login-server=https://vpn.douglaspaz.site", executed_cmd)
+        self.assertIn("--authkey=tskey-auth-secret", executed_cmd)
+        self.assertIn("--hostname=arquivos-100-55feda", executed_cmd)
+        self.assertIn("--reset", executed_cmd)
 
 
 class TestContainerProvisionHandler(unittest.IsolatedAsyncioTestCase):

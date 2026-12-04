@@ -136,6 +136,7 @@ class TailscaleService:
             f"--authkey={params.auth_key}",
             f"--hostname={params.hostname}",
             "--accept-routes",
+            "--reset",
         ]
 
         result = self._exec(args, timeout=45)
@@ -153,7 +154,15 @@ class TailscaleService:
                 executed_at=result.executed_at,
             )
             raise TailscaleCommandError(
-                ["tailscale", "up", f"--login-server={params.login_server}", f"--authkey={masked_key}", f"--hostname={params.hostname}"],
+                [
+                    "tailscale",
+                    "up",
+                    f"--login-server={params.login_server}",
+                    f"--authkey={masked_key}",
+                    f"--hostname={params.hostname}",
+                    "--accept-routes",
+                    "--reset",
+                ],
                 safe_result,
             )
 

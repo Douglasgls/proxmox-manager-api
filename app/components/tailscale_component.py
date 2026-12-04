@@ -1,5 +1,7 @@
+import shlex
 from typing import Any
 from app.components.native_component import NativeComponent
+from app.core.settings import get_tailscale_version
 from app.provision.plan import ProvisionPlan
 from app.provision.step import ProvisionStep
 
@@ -20,6 +22,8 @@ class TailscaleComponent(NativeComponent):
         return "tailscale"
 
     def get_plan(self) -> ProvisionPlan:
+        version = get_tailscale_version()
+        package_spec = shlex.quote(f"tailscale={version}")
         step = ProvisionStep(
             component_name=self.name,
             install_commands=[
@@ -32,7 +36,9 @@ class TailscaleComponent(NativeComponent):
                 "curl --retry 5 --retry-delay 2 --retry-connrefused -fsSL https://pkgs.tailscale.com/stable/debian/bookworm.tailscale-keyring.list "
                 "-o /etc/apt/sources.list.d/tailscale.list && "
                 "apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false update && "
-                "apt-get install -y --no-install-recommends tailscale"
+                "(apt-mark unhold tailscale 2>/dev/null || true) && "
+                f"apt-get install -y --no-install-recommends --allow-downgrades {package_spec} && "
+                "apt-mark hold tailscale"
             ],
             validation_commands=[
                 "tailscale version"
@@ -40,7 +46,7 @@ class TailscaleComponent(NativeComponent):
         )
         return ProvisionPlan(
             name="Tailscale Provision Plan",
-            description="Plano de instalação do Tailscale",
+            description=f"Plano de instalação do Tailscale {version}",
             steps=[step],
         )
 

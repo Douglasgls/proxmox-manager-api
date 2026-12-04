@@ -146,6 +146,7 @@ class ContainerProvisionPayloadDTO(BaseModel):
     auth_key: str = Field(
         validation_alias=AliasChoices("preauth_key", "auth_key")
     )
+    tailscale_hostname: str | None = None
     hostname: str | None = None
     published_container_id: str | None = None
     container_number: int | None = None
