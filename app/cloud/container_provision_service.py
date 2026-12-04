@@ -100,8 +100,13 @@ class ContainerProvisionService:
 
         logger.info("[%s] Container %s elegível para provisionamento.", request_id, container_id)
 
-        # 4. Instanciar parâmetros de domínio com hostname normalizado
-        raw_hostname = payload.hostname or container.name or f"ct-{container.container_number}"
+        # 4. Instanciar parâmetros de domínio priorizando tailscale_hostname único vindo da Cloud
+        raw_hostname = (
+            payload.tailscale_hostname
+            or payload.hostname
+            or container.name
+            or f"ct-{container.container_number}"
+        )
         hostname = normalize_hostname(raw_hostname)
         print(f"\n[PROVISION SERVICE] Container {container_id} elegível! Chamando TailscaleProvisionService.provision (hostname={hostname})...\n")
 
