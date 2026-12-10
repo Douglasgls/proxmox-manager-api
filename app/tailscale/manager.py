@@ -8,6 +8,7 @@ from app.tailscale.repository import TailscaleRepository
 from app.tailscale.model import TailscaleNode
 from app.components.registry import ComponentRegistry
 from app.components.definition import ComponentDefinition
+from app.core.settings import get_tailscale_version
 
 
 logger = logging.getLogger(__name__)
@@ -43,12 +44,19 @@ class TailscaleManager:
             self.job_service.update_progress(
                 job_id, 10, current_step="Checking component", current_component="Tailscale"
             )
+            expected_version = get_tailscale_version()
             is_installed = self.service.is_installed()
+            installed_version = self.service.get_version() if is_installed else None
 
-            if not is_installed:
-                # Installing component
+            if not is_installed or installed_version != expected_version:
+                action_msg = (
+                    f"Instalando tailscale {expected_version} via Component Framework..."
+                    if not is_installed
+                    else f"Alinhando versão do tailscale ({installed_version} -> {expected_version})..."
+                )
+                # Installing / aligning component
                 self.job_service.update_progress(
-                    job_id, 20, current_step="Installing component", output="Instalando tailscale via Component Framework..."
+                    job_id, 20, current_step="Installing component", output=action_msg
                 )
                 
                 component_def = ComponentDefinition(name="tailscale")
@@ -65,7 +73,7 @@ class TailscaleManager:
                 self.job_service.update_progress(job_id, 50, output=val_output)
             else:
                 self.job_service.update_progress(
-                    job_id, 50, output="Tailscale já está instalado."
+                    job_id, 50, output=f"Tailscale {installed_version} já está instalado na versão esperada."
                 )
 
             # Starting tailscaled
