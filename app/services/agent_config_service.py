@@ -49,10 +49,14 @@ class AgentConfigService:
         token_val = (data.proxmox_token_value or "").strip()
 
         # Se um novo token foi fornecido, criptografa o novo valor.
-        # Caso contrário, mantém o token criptografado já existente no banco.
+        # Caso contrário, só mantém o token criptografado existente se o host não mudou.
         if token_val:
             encrypted_token = encrypt(token_val)
         elif config and config.proxmox_token_value:
+            existing_host = (config.proxmox_host or "").strip().rstrip("/").lower()
+            new_host = (data.proxmox_host or "").strip().rstrip("/").lower()
+            if new_host != existing_host:
+                raise ValueError("É obrigatório informar o proxmox_token_value ao alterar o host do Proxmox.")
             encrypted_token = config.proxmox_token_value
         else:
             encrypted_token = ""
