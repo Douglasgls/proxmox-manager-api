@@ -52,6 +52,11 @@ class CloudManager:
     def connection_manager(self) -> CloudConnectionManager:
         return self._connection_manager
 
+    @property
+    def is_connected(self) -> bool:
+        """Indica se a conexão WebSocket com a Cloud está ativa."""
+        return self._connection_manager.is_connected
+
     async def start(self) -> None:
         """Inicia a comunicação com a Cloud."""
 

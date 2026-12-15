@@ -90,7 +90,7 @@ def cloud_status():
             "cloud_url": os.getenv("CLOUD_URL"),
         }
 
-    connected = cloud_manager.connection_manager._ws_client.is_connected
+    connected = cloud_manager.is_connected
 
     jwt_valid = False
     if settings.jwt and settings.jwt_expires_at:
@@ -209,7 +209,7 @@ def cloud_details():
                 "last_sync": c.updated_at.isoformat() if c.updated_at else None,
             })
 
-    connected = cloud_manager.connection_manager._ws_client.is_connected
+    connected = cloud_manager.is_connected
 
     jwt_valid = False
     if settings.jwt and settings.jwt_expires_at:
@@ -272,7 +272,7 @@ async def sync_cloud_nodes():
             detail="Agent is not registered yet.",
         )
 
-    if not cloud_manager.connection_manager._ws_client.is_connected:
+    if not cloud_manager.is_connected:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="WebSocket connection to Cloud is not active.",

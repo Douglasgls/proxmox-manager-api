@@ -1,8 +1,3 @@
-# Depois eu vejo se precisa disso.
-# from app.api.audit_logs import router as audit
-# from app.api.container_actions import router as actions
-
-
 from contextlib import asynccontextmanager
 import asyncio
 import os

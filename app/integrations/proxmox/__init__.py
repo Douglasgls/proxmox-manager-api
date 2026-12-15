@@ -17,6 +17,10 @@ from app.integrations.proxmox.models import (
 )
 from app.integrations.proxmox.container_session import ContainerSession
 from app.integrations.proxmox.proxmox_client import ProxmoxClient
+from app.integrations.proxmox.proxmox_containers import ProxmoxContainerOps
+from app.integrations.proxmox.proxmox_templates import ProxmoxTemplateOps
+from app.integrations.proxmox.proxmox_transport import ProxmoxTransport
+from app.integrations.proxmox.proxmox_vpn import ProxmoxVpnConfigurator
 from app.integrations.proxmox.shell_executor import ShellExecutor
 
 
@@ -32,7 +36,11 @@ __all__ = [
     "ProxmoxAPIError",
     "ProxmoxClient",
     "ProxmoxConnectionError",
+    "ProxmoxContainerOps",
     "ProxmoxPermissionError",
+    "ProxmoxTemplateOps",
+    "ProxmoxTransport",
+    "ProxmoxVpnConfigurator",
     "ShellExecutionError",
     "ShellExecutor",
     "ShellResult",

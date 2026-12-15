@@ -33,7 +33,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     settings = AgentSettingsRepository(db).get()
                     env_id = settings.cloud_environment_id if settings else None
 
-                if cloud_manager.connection_manager._ws_client.is_connected:
+                if cloud_manager.is_connected:
                     await cloud_manager.connection_manager.request_node_sync(environment_id=env_id)
                     await websocket.send_json({
                         "type": "node.sync.requested",
