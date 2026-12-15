@@ -14,7 +14,7 @@ Nenhuma alteração de código ou banco de dados foi realizada nesta etapa. A an
 1. **Registro do Token**: O usuário/administrador registra o `environment_token` na API local via endpoint `POST /cloud/register` ([app/api/cloud.py](file:///home/douglas/Documents/project_tcc/proxmox-manager-api/app/api/cloud.py#L20-L61)).
 2. **Criptografia Simétrica**: O token recebido (`AgentRegistrationDTO` em [app/cloud/dto.py](file:///home/douglas/Documents/project_tcc/proxmox-manager-api/app/cloud/dto.py#L39-L43)) é criptografado usando Fernet ([app/cloud/crypto.py](file:///home/douglas/Documents/project_tcc/proxmox-manager-api/app/cloud/crypto.py)) com a chave `CLOUD_ENCRYPTION_KEY` e armazenado na tabela local `agent_settings` ([app/cloud/models.py](file:///home/douglas/Documents/project_tcc/proxmox-manager-api/app/cloud/models.py#L10-L48)).
 3. **Obtenção do JWT**: O `CloudConnectionManager` ([app/cloud/connection_manager.py](file:///home/douglas/Documents/project_tcc/proxmox-manager-api/app/cloud/connection_manager.py#L101-L152)) invoca o `CloudAuthService.renew_jwt()` ([app/cloud/auth_service.py](file:///home/douglas/Documents/project_tcc/proxmox-manager-api/app/cloud/auth_service.py#L63-L71)), que descriptografa o `environment_token` em memória e realiza uma requisição HTTP `POST {CLOUD_URL}/agent/auth`.
-4. **Estabelecimento de Sessão WebSocket**: A Cloud retorna um JWT (`access_token`) e um tempo de expiração (`expires_in`). O JWT é salvo em `agent_settings.jwt` e utilizado para conectar na rota WebSocket da Cloud: `{CLOUD_URL}/ws/agent?token={JWT}` ([app/cloud/websocket_client.py](file:///home/douglas/Documents/project_tcc/proxmox-manager-api/app/cloud/websocket_client.py#L28-L41)).
+4. **Estabelecimento de Sessão WebSocket**: A Cloud retorna um JWT (`access_token`) e um tempo de expiração (`expires_in`). O JWT é salvo em `agent_settings.jwt` e utilizado no header HTTP `Authorization: Bearer {JWT}` do handshake ao conectar na rota WebSocket da Cloud: `{CLOUD_URL}/ws/agent` ([app/cloud/websocket_client.py](file:///home/douglas/Documents/project_tcc/proxmox-manager-api/app/cloud/websocket_client.py#L28-L43)).
 
 ### Onde a identidade/ambiente é armazenada
 - **Banco de Dados Local**: Tabela SQLAlchemy `agent_settings` ([app/cloud/models.py](file:///home/douglas/Documents/project_tcc/proxmox-manager-api/app/cloud/models.py)).
@@ -66,7 +66,7 @@ Atualmente existem dois conceitos distintos de "conexão":
 
 ### Endpoints e Protocolos Utilizados
 - **Troca de Token / HTTP**: `POST {CLOUD_URL}/agent/auth` via `httpx.AsyncClient` ([app/cloud/auth_service.py](file:///home/douglas/Documents/project_tcc/proxmox-manager-api/app/cloud/auth_service.py#L34-L39)).
-- **Conexão Principal de Comando / WebSocket**: `ws://{CLOUD_URL}/ws/agent?token={JWT}` via `websockets.connect` ([app/cloud/websocket_client.py](file:///home/douglas/Documents/project_tcc/proxmox-manager-api/app/cloud/websocket_client.py#L31-L39)).
+- **Conexão Principal de Comando / WebSocket**: `wss://{CLOUD_URL}/ws/agent` com header `Authorization: Bearer {JWT}` via `websockets.connect(..., additional_headers=...)` ([app/cloud/websocket_client.py](file:///home/douglas/Documents/project_tcc/proxmox-manager-api/app/cloud/websocket_client.py#L28-L43)).
 
 ### Mecanismo de Comunicação (WebSocket Reativo vs. Polling)
 - **Não há Polling HTTP**: O Agent não faz requisições periódicas via GET/POST HTTP para consultar alterações na Cloud.

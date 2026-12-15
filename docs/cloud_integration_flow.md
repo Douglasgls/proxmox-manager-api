@@ -106,7 +106,7 @@ sequenceDiagram
     "expires_in": 3600
   }
   ```
-* **Onde o JWT é usado:** No cabeçalho/parâmetro de query ao conectar na rota WebSocket da VPS: `ws://vps-ip/ws/agent?token=JWT`.
+* **Onde o JWT é usado:** No cabeçalho HTTP `Authorization: Bearer <JWT>` durante o handshake ao conectar na rota WebSocket da VPS (`wss://<cloud-host>/ws/agent`).
 
 ---
 
