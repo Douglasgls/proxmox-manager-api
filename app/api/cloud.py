@@ -43,8 +43,9 @@ async def register_agent(data: AgentRegistrationDTO):
         if settings:
             settings.environment_token_encrypted = encrypted_token
             settings.registered_at = datetime.now(timezone.utc)
-            settings.jwt = settings.jwt
-            settings.jwt_expires_at = settings.jwt_expires_at
+            settings.jwt = None
+            settings.jwt_expires_at = None
+            settings.cloud_environment_id = None
             repository.update(settings)
         else:
             settings = AgentSettings(
@@ -53,8 +54,8 @@ async def register_agent(data: AgentRegistrationDTO):
             )
             repository.save(settings)
 
-    # Notificar o connection manager que o token foi registrado
-    await cloud_manager.connection_manager.notify_registration()
+    # Notificar o connection manager que o token foi registrado (força reconexão se já estava conectado com token antigo)
+    await cloud_manager.connection_manager.notify_registration(force_reconnect=True)
 
     return {
         "status": "registered",

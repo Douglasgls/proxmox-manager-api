@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.cloud.dto import ContainerProvisionPayloadDTO
 from app.core.hostname import normalize_hostname
 from app.core.event_bus import internal_event_bus, ContainerProvisionCompleted
+from app.database.session import SessionLocal
 from app.repositories.container_repository import ContainerRepository
 from app.tailscale.domain import TailscaleProvisionParams
 from app.tailscale.provision_service import TailscaleProvisionService
@@ -45,6 +46,7 @@ class ContainerProvisionService:
     ) -> None:
         self.db = db
         self.container_repo = ContainerRepository(db)
+        self._custom_tailscale_service = tailscale_provision_service
         self.tailscale_provision_service = (
             tailscale_provision_service or TailscaleProvisionService(db)
         )
@@ -117,15 +119,28 @@ class ContainerProvisionService:
         )
 
 
-        # 5. Executar o provisionamento via TailscaleProvisionService (em thread separada)
+        # 5. Executar o provisionamento via TailscaleProvisionService (em thread separada com sessão própria)
         logger.info("[%s] Executando serviço de provisionamento Tailscale...", request_id)
-        await asyncio.to_thread(
-            self.tailscale_provision_service.provision,
-            container_id=container.id,
-            proxmox_container_id=container.container_number,
-            params=params,
-            request_id=request_id,
-        )
+        if self._custom_tailscale_service is not None:
+            await asyncio.to_thread(
+                self._custom_tailscale_service.provision,
+                container_id=container.id,
+                proxmox_container_id=container.container_number,
+                params=params,
+                request_id=request_id,
+            )
+        else:
+            def _run_provision_in_thread() -> None:
+                with SessionLocal() as thread_db:
+                    service = TailscaleProvisionService(thread_db)
+                    service.provision(
+                        container_id=container.id,
+                        proxmox_container_id=container.container_number,
+                        params=params,
+                        request_id=request_id,
+                    )
+
+            await asyncio.to_thread(_run_provision_in_thread)
 
         # 6. Disparar evento interno ContainerProvisionCompleted
         logger.info(
