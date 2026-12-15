@@ -8,8 +8,14 @@ from app.integrations.proxmox.exceptions import (
     ProxmoxConnectionError,
     ProxmoxPermissionError,
 )
+from app.models.user import User
+from app.security.dependencies import get_current_user
 
-router = APIRouter(prefix="/agent", tags=["agent"])
+router = APIRouter(
+    prefix="/agent",
+    tags=["agent"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
 @router.get("/config", response_model=AgentConfigResponse)
@@ -115,9 +121,6 @@ def test_connection(data: AgentTestConnection):
             detail=f"Erro interno ao testar conexão: {str(e)}"
         )
 
-
-from app.security.dependencies import get_current_user
-from app.models.user import User
 
 @router.post("/restart")
 def restart_agent(

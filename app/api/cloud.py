@@ -1,7 +1,7 @@
 import os
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.cloud import crypto
 from app.cloud.dto import AgentRegistrationDTO
@@ -9,12 +9,13 @@ from app.cloud.manager import cloud_manager
 from app.cloud.models import AgentSettings
 from app.cloud.repository import AgentSettingsRepository
 from app.database.session import SessionLocal
+from app.security.dependencies import get_current_user
 
 from dotenv import load_dotenv
 
 load_dotenv()
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(get_current_user)])
 
 
 @router.post(
