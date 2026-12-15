@@ -9,13 +9,17 @@ from app.integrations.proxmox.exceptions import (
     ProxmoxPermissionError,
 )
 from app.models.user import User
-from app.security.dependencies import get_current_user
+from app.security.dependencies import get_current_user, require_admin
 
 router = APIRouter(
     prefix="/agent",
     tags=["agent"],
     dependencies=[Depends(get_current_user)],
 )
+
+
+def _normalize_host(host: str | None) -> str:
+    return (host or "").strip().rstrip("/").lower()
 
 
 @router.get("/config", response_model=AgentConfigResponse)
@@ -29,16 +33,29 @@ def get_config(
 @router.post("/config", response_model=AgentConfigResponse)
 def save_config(
     data: AgentConfigUpdate,
-    service: AgentConfigService = Depends(get_agent_config_service)
+    service: AgentConfigService = Depends(get_agent_config_service),
+    _admin: User = Depends(require_admin),
 ):
     """Valida a conexão com o Proxmox e, se sucesso, salva ou atualiza a configuração do Agent."""
     existing = service.get_credentials()
     token_to_use = (data.proxmox_token_value or "").strip()
 
-    # Se o token não foi informado (ex.: atualização parcial de templates/storage) e já existe config,
-    # reaproveita o token salvo no banco para a validação.
-    if not token_to_use and existing and existing.get("token_value"):
-        token_to_use = existing["token_value"]
+    # Se o token não foi informado (ex.: atualização parcial de templates/storage),
+    # só reaproveita o token salvo no banco se o host do Proxmox NÃO foi alterado,
+    # evitando envio do segredo armazenado para um host arbitrário (SSRF).
+    if not token_to_use:
+        if existing and existing.get("token_value"):
+            if _normalize_host(data.proxmox_host) != _normalize_host(existing.get("host")):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="É obrigatório informar o proxmox_token_value ao alterar o host do Proxmox.",
+                )
+            token_to_use = existing["token_value"]
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="O campo proxmox_token_value é obrigatório para configurar o Proxmox.",
+            )
 
     try:
         client = ProxmoxClient(
@@ -70,7 +87,10 @@ def save_config(
 
 
 @router.post("/test-connection")
-def test_connection(data: AgentTestConnection):
+def test_connection(
+    data: AgentTestConnection,
+    _admin: User = Depends(require_admin),
+):
     """
     Testa a conexão com o Proxmox utilizando as credenciais informadas,
     sem salvá-las no banco.
