@@ -18,9 +18,10 @@ from app.services.template_service import (
     TemplateService,
     run_template_download_job,
 )
+from app.security.dependencies import get_current_user
 
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(get_current_user)])
 
 
 @router.get(
