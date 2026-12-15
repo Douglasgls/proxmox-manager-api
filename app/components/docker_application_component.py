@@ -1,10 +1,15 @@
+import ipaddress
 import re
+import shlex
 from abc import ABC, abstractmethod
 from typing import Any
 from app.components.base_components import BaseComponent
 from app.models.component import ComponentCategory
 from app.provision.plan import ProvisionPlan
 from app.provision.step import ProvisionStep
+
+_SAFE_CONTAINER_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
+_SAFE_ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 class DockerApplicationComponent(BaseComponent, ABC):
@@ -32,8 +37,15 @@ class DockerApplicationComponent(BaseComponent, ABC):
         """Nome do container Docker (customizado via config ou o padrão da aplicação)."""
         user_val = self.config.get("container_name")
         if user_val and str(user_val).strip():
-            return str(user_val).strip()
-        return self.default_container_name
+            name = str(user_val).strip()
+        else:
+            name = self.default_container_name
+
+        if not _SAFE_CONTAINER_NAME_RE.fullmatch(name):
+            raise ValueError(
+                f"Nome de container Docker inválido: '{name}'. Use apenas letras, números, '.', '_' e '-'."
+            )
+        return name
 
     @property
     @abstractmethod
@@ -94,7 +106,14 @@ class DockerApplicationComponent(BaseComponent, ABC):
 
     @property
     def host(self) -> str:
-        return str(self.config.get("host", self.default_host))
+        val = str(self.config.get("host", self.default_host)).strip()
+        try:
+            ipaddress.ip_address(val)
+        except ValueError as exc:
+            raise ValueError(
+                f"Endereço de host inválido: '{val}'. Informe um IP IPv4 ou IPv6 válido."
+            ) from exc
+        return val
 
     @property
     def restart_policy(self) -> str:
@@ -172,12 +191,24 @@ class DockerApplicationComponent(BaseComponent, ABC):
         return list(self.default_volumes)
 
     def validate_config(self) -> None:
-        """Valida se todas as portas e variáveis de ambiente obrigatórias foram fornecidas corretamente."""
+        """Valida se todas as portas, identificadores e variáveis de ambiente obrigatórias foram fornecidas corretamente."""
+        _ = self.container_name
+        _ = self.host
         _ = self.host_port
         _ = self.container_port
         _ = self.restart_policy
 
         effective_envs = self.env_vars
+        for key in effective_envs:
+            if not _SAFE_ENV_KEY_RE.fullmatch(key):
+                raise ValueError(
+                    f"Nome de variável de ambiente inválido: '{key}'."
+                )
+
+        for vol in self.volumes:
+            if not vol or "\x00" in vol or "\n" in vol or "\r" in vol:
+                raise ValueError(f"Mapeamento de volume inválido: '{vol}'.")
+
         for schema in self.env_vars_schema:
             if schema.get("required"):
                 name = schema.get("name")
@@ -217,9 +248,11 @@ class DockerApplicationComponent(BaseComponent, ABC):
             except Exception:
                 pass
 
+        quoted_name = shlex.quote(self.container_name)
+
         # 2. Tenta obter o rótulo de versão org.opencontainers.image.version via docker inspect
         try:
-            cmd = f"docker inspect --format '{{{{index .Config.Labels \"org.opencontainers.image.version\"}}}}' {self.container_name}"
+            cmd = f"docker inspect --format '{{{{index .Config.Labels \"org.opencontainers.image.version\"}}}}' {quoted_name}"
             res = session.exec(cmd, timeout=30, raise_on_error=False)
             if res and res.exit_code == 0 and res.stdout.strip():
                 lbl = res.stdout.strip()
@@ -230,7 +263,7 @@ class DockerApplicationComponent(BaseComponent, ABC):
 
         # 3. Tenta inspecionar variáveis de ambiente do container Docker procurando por *_VERSION
         try:
-            cmd = f"docker inspect --format '{{{{range .Config.Env}}}}{{{{println .}}}}{{{{end}}}}' {self.container_name}"
+            cmd = f"docker inspect --format '{{{{range .Config.Env}}}}{{{{println .}}}}{{{{end}}}}' {quoted_name}"
             res = session.exec(cmd, timeout=30, raise_on_error=False)
             if res and res.exit_code == 0 and res.stdout:
                 for line in res.stdout.splitlines():
@@ -244,7 +277,7 @@ class DockerApplicationComponent(BaseComponent, ABC):
 
         # 4. Fallback: obtém a tag da imagem a partir do container (ex: 'redis:7-alpine' -> '7-alpine')
         try:
-            cmd = f"docker inspect --format '{{{{.Config.Image}}}}' {self.container_name}"
+            cmd = f"docker inspect --format '{{{{.Config.Image}}}}' {quoted_name}"
             res = session.exec(cmd, timeout=30, raise_on_error=False)
             if res and res.exit_code == 0 and res.stdout.strip():
                 img_name = res.stdout.strip()
@@ -297,18 +330,25 @@ class DockerApplicationComponent(BaseComponent, ABC):
     def get_plan(self) -> ProvisionPlan:
         self.validate_config()
 
-        port_mapping = f"{self.host}:{self.host_port}:{self.container_port}"
+        quoted_name = shlex.quote(self.container_name)
+        quoted_name_filter = shlex.quote(f"name={self.container_name}")
+        quoted_restart = shlex.quote(self.restart_policy)
+        quoted_image = shlex.quote(self.image)
+
+        port_mapping = shlex.quote(f"{self.host}:{self.host_port}:{self.container_port}")
         extra_ports_str = ""
         if self.extra_ports:
-            extra_ports_str = " " + " ".join(f"-p {p}" for p in self.extra_ports)
+            extra_ports_str = " " + " ".join(f"-p {shlex.quote(p)}" for p in self.extra_ports)
 
         env_args = ""
         if self.env_vars:
-            env_args = " " + " ".join(f"-e {k}=\"{v}\"" for k, v in self.env_vars.items())
+            env_args = " " + " ".join(
+                f"-e {shlex.quote(f'{k}={v}')}" for k, v in self.env_vars.items()
+            )
 
         vol_args = ""
         if self.volumes:
-            vol_args = " " + " ".join(f"-v {v}" for v in self.volumes)
+            vol_args = " " + " ".join(f"-v {shlex.quote(v)}" for v in self.volumes)
 
         # 1. Garantir que o runtime Docker está instalado no LXC (idempotente)
         docker_install_cmd = (
@@ -330,19 +370,19 @@ class DockerApplicationComponent(BaseComponent, ABC):
 
         # 2. Execução idempotente do container da aplicação Docker
         app_run_cmd = (
-            f"if ! docker ps -q --filter \"name={self.container_name}\" --filter \"status=running\" | grep -q .; then "
-            f"if docker ps -aq --filter \"name={self.container_name}\" | grep -q .; then "
-            f"docker start {self.container_name}; "
+            f"if ! docker ps -q --filter {quoted_name_filter} --filter \"status=running\" | grep -q .; then "
+            f"if docker ps -aq --filter {quoted_name_filter} | grep -q .; then "
+            f"docker start {quoted_name}; "
             f"else "
-            f"docker run -d --name {self.container_name} --restart {self.restart_policy} -p {port_mapping}{extra_ports_str}{env_args}{vol_args} {self.image}; "
+            f"docker run -d --name {quoted_name} --restart {quoted_restart} -p {port_mapping}{extra_ports_str}{env_args}{vol_args} {quoted_image}; "
             f"fi; "
             f"fi"
         )
 
         # 3. Validação do container da aplicação Docker
         app_validate_cmd = (
-            f"docker ps --filter \"name={self.container_name}\" --filter \"status=running\" | grep -q {self.container_name} && "
-            f"[ \"$(docker inspect -f '{{{{.State.Running}}}}' {self.container_name} 2>/dev/null)\" = \"true\" ]"
+            f"docker ps --filter {quoted_name_filter} --filter \"status=running\" | grep -q {quoted_name} && "
+            f"[ \"$(docker inspect -f '{{{{.State.Running}}}}' {quoted_name} 2>/dev/null)\" = \"true\" ]"
         )
 
         step = ProvisionStep(

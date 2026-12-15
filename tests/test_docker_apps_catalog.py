@@ -60,8 +60,8 @@ class TestDockerAppsCatalog(unittest.TestCase):
         plan = pg_valid.get_plan()
         step = plan.steps[0]
         self.assertIn("-p 0.0.0.0:5432:5432", step.install_commands[1])
-        self.assertIn("-e POSTGRES_PASSWORD=\"secretpassword\"", step.install_commands[1])
-        self.assertIn("-e POSTGRES_DB=\"my_app_db\"", step.install_commands[1])
+        self.assertIn("-e POSTGRES_PASSWORD=secretpassword", step.install_commands[1])
+        self.assertIn("-e POSTGRES_DB=my_app_db", step.install_commands[1])
         self.assertIn("-v postgres-data:/var/lib/postgresql/data", step.install_commands[1])
 
     def test_redis_component(self):
@@ -78,7 +78,7 @@ class TestDockerAppsCatalog(unittest.TestCase):
         plan = redis.get_plan()
         step = plan.steps[0]
         self.assertIn("-p 0.0.0.0:6379:6379", step.install_commands[1])
-        self.assertIn("-e REDIS_PASSWORD=\"redispassword\"", step.install_commands[1])
+        self.assertIn("-e REDIS_PASSWORD=redispassword", step.install_commands[1])
         self.assertIn("-v redis-data:/data", step.install_commands[1])
 
     def test_mariadb_component_requires_password(self):
@@ -98,7 +98,7 @@ class TestDockerAppsCatalog(unittest.TestCase):
         plan = mariadb_valid.get_plan()
         step = plan.steps[0]
         self.assertIn("-p 0.0.0.0:3306:3306", step.install_commands[1])
-        self.assertIn("-e MARIADB_ROOT_PASSWORD=\"rootpassword123\"", step.install_commands[1])
+        self.assertIn("-e MARIADB_ROOT_PASSWORD=rootpassword123", step.install_commands[1])
         self.assertIn("-v mariadb-data:/var/lib/mysql", step.install_commands[1])
 
     def test_jellyfin_component_ports_and_volumes(self):
@@ -140,7 +140,7 @@ class TestDockerAppsCatalog(unittest.TestCase):
         self.assertEqual(impl.env_vars.get("MARIADB_ROOT_PASSWORD"), "secretrootpassword")
         plan = impl.get_plan()
         step = plan.steps[0]
-        self.assertIn("-e MARIADB_ROOT_PASSWORD=\"secretrootpassword\"", step.install_commands[1])
+        self.assertIn("-e MARIADB_ROOT_PASSWORD=secretrootpassword", step.install_commands[1])
 
 
 class TestDockerAppsAPIAndSync(unittest.TestCase):
