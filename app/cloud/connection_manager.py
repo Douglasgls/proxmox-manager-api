@@ -41,6 +41,11 @@ class CloudConnectionManager:
         self._listen_task: asyncio.Task | None = None
         self._reconnect_attempt = 0
 
+    @property
+    def is_connected(self) -> bool:
+        """Indica se a conexão WebSocket com a Cloud está ativa."""
+        return self._ws_client.is_connected
+
     async def start(self) -> None:
         """Ponto de entrada. Carrega settings, verifica JWT, conecta WS."""
 

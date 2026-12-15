@@ -263,7 +263,7 @@ def tailscale_setup(
                 detail="A Cloud Control Plane não está vinculada. Vincule o Agent à Cloud para permitir acesso remoto.",
             )
 
-    if not (cloud_manager.connection_manager and cloud_manager.connection_manager._ws_client and cloud_manager.connection_manager._ws_client.is_connected):
+    if not cloud_manager.is_connected:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="A Cloud Control Plane está desconectada. Restabeleça a conexão para permitir acesso remoto.",
@@ -322,7 +322,7 @@ def create_access_token(
                 detail="A Cloud Control Plane não está vinculada. Vincule o Agent à Cloud para gerar tokens de acesso.",
             )
 
-    if not (cloud_manager.connection_manager and cloud_manager.connection_manager._ws_client and cloud_manager.connection_manager._ws_client.is_connected):
+    if not cloud_manager.is_connected:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="A Cloud Control Plane está desconectada. Restabeleça a conexão para gerar tokens de acesso.",
