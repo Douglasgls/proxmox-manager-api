@@ -77,15 +77,17 @@ class CloudConnectionManager:
         await self._ws_client.close()
         logger.info("Cloud connection stopped")
 
-    async def notify_registration(self) -> None:
-        """Chamado quando o Environment Token é registrado.
+    async def notify_registration(self, *, force_reconnect: bool = False) -> None:
+        """Chamado quando o Environment Token é registrado ou solicita reconexão.
 
-        Se o manager já estiver rodando mas inativo (sem token),
-        inicia a conexão.
+        Se o manager foi parado (ex.: após unlink), reativa _running automaticamente.
+        Se force_reconnect=True e já havia conexão ativa (ex.: troca de token), encerra a anterior antes de reconectar.
         """
 
-        if not self._running:
-            return
+        if force_reconnect and self._ws_client.is_connected:
+            await self.stop()
+
+        self._running = True
 
         if self._ws_client.is_connected:
             return

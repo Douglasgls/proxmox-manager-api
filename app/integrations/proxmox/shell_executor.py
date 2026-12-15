@@ -97,3 +97,15 @@ class ShellExecutor:
             ["qm", *[str(arg) for arg in args]],
             timeout=timeout,
         )
+
+    def pveam(
+        self,
+        *args,
+        timeout: int | None = None,
+        raise_on_error: bool = True,
+    ) -> ShellResult:
+        return self.run(
+            ["pveam", *[str(arg) for arg in args]],
+            timeout=timeout,
+            raise_on_error=raise_on_error,
+        )

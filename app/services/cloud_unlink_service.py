@@ -46,7 +46,7 @@ class CloudUnlinkService:
         if cloud_url and jwt:
             try:
                 base_url = cloud_url.rstrip("/")
-                unregister_url = f"{base_url}/api/agent/unregister"
+                unregister_url = f"{base_url}/agent/unregister"
                 logger.info(f"Solicitando unregister à Cloud: {unregister_url}")
                 
                 async with httpx.AsyncClient() as client:
@@ -73,6 +73,8 @@ class CloudUnlinkService:
         
         # 3. Tratamento de Resposta e force=True
         if not cloud_success and not force:
+            # Desvínculo abortado: restaura o gerenciador de conexão para não deixar o Agent offline
+            await cloud_manager.connection_manager.start()
             return {
                 "status": "error",
                 "message": f"Falha ao remover ambiente na Cloud ({cloud_message}). Use force=true se deseja forçar a limpeza local.",
