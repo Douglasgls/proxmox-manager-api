@@ -6,6 +6,7 @@
 from contextlib import asynccontextmanager
 import asyncio
 import os
+from pathlib import Path
 from fastapi import APIRouter, FastAPI, Request, HTTPException
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -321,20 +322,31 @@ def root_health():
 # Single Server Deployment - Serve Static Frontend
 # ============================================================
 
+_STATIC_DIR = Path("static").resolve()
+
 app.mount("/assets", StaticFiles(directory="static/assets", check_dir=False), name="assets")
 
 @app.get("/{full_path:path}")
 async def serve_spa(full_path: str):
-    if full_path.startswith("api/"):
+    if full_path == "api" or full_path.startswith("api/"):
         raise HTTPException(status_code=404, detail="Not Found")
-        
-    static_file_path = os.path.join("static", full_path)
-    if os.path.isfile(static_file_path):
-        return FileResponse(static_file_path)
-        
-    index_path = os.path.join("static", "index.html")
-    if os.path.exists(index_path):
+
+    rel_path = full_path.lstrip("/")
+    if rel_path:
+        try:
+            candidate = (_STATIC_DIR / rel_path).resolve()
+        except (OSError, ValueError):
+            raise HTTPException(status_code=404, detail="Not Found")
+
+        if not candidate.is_relative_to(_STATIC_DIR):
+            raise HTTPException(status_code=404, detail="Not Found")
+
+        if candidate.is_file():
+            return FileResponse(candidate)
+
+    index_path = _STATIC_DIR / "index.html"
+    if index_path.is_file():
         return FileResponse(index_path)
-        
+
     raise HTTPException(status_code=404, detail="Not Found")
 

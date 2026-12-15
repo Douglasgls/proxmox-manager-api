@@ -208,8 +208,8 @@ class TestDockerAppsEvolution(unittest.TestCase):
 
         plan = fg.get_plan()
         run_cmd = plan.steps[0].install_commands[1]
-        self.assertIn("FILEGATOR_USERNAME=\"myadmin\"", run_cmd)
-        self.assertIn("FILEGATOR_PASSWORD=\"supersecretpassword123\"", run_cmd)
+        self.assertIn("-e FILEGATOR_USERNAME=myadmin", run_cmd)
+        self.assertIn("-e FILEGATOR_PASSWORD=supersecretpassword123", run_cmd)
 
     def test_container_dto_masks_sensitive_passwords(self):
         item_dict = {
