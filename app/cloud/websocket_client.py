@@ -26,14 +26,16 @@ class CloudWebSocketClient:
         return self._connection is not None and self._connection.protocol.state.name == "OPEN"
 
     async def connect(self, url: str, token: str) -> None:
-        """Abre conexão WebSocket com a Cloud."""
+        """Abre conexão WebSocket com a Cloud enviando o JWT no header Authorization."""
 
-        ws_url = f"{url}?token={token}"
+        if not token:
+            raise ValueError("Missing JWT token for Cloud WebSocket handshake")
 
         logger.info("Connecting to Cloud WebSocket: %s", url)
 
         self._connection = await websockets.connect(
-            ws_url,
+            url,
+            additional_headers={"Authorization": f"Bearer {token}"},
             open_timeout=15,
             close_timeout=10,
         )

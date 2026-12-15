@@ -2,6 +2,8 @@ import asyncio
 import logging
 import os
 
+from websockets.exceptions import ConnectionClosed, InvalidStatus
+
 from app.cloud.auth_service import CloudAuthService
 from app.cloud.dispatcher import CloudDispatcher
 from app.cloud.models import AgentSettings
@@ -117,7 +119,12 @@ class CloudConnectionManager:
         await self.send_message(json.dumps(payload))
         return True
 
-    async def _connect_with_auth(self, settings: AgentSettings) -> None:
+    async def _connect_with_auth(
+        self,
+        settings: AgentSettings,
+        *,
+        force_refresh: bool = False,
+    ) -> None:
         """Garante JWT válido e abre conexão WebSocket."""
 
         cloud_url = os.getenv("CLOUD_URL")
@@ -126,7 +133,11 @@ class CloudConnectionManager:
             return
 
         try:
-            settings = await self._ensure_jwt(settings, cloud_url)
+            settings = await self._ensure_jwt(
+                settings,
+                cloud_url,
+                force_refresh=force_refresh,
+            )
         except Exception as exc:
             logger.error("Authentication failed: %s", exc)
             self._schedule_reconnect()
@@ -146,21 +157,27 @@ class CloudConnectionManager:
             self._reconnect_attempt = 0
             self._listen_task = asyncio.create_task(self._listen_loop())
         except Exception as exc:
-            logger.error("WebSocket connection failed: %s", exc)
-            self._schedule_reconnect()
+            auth_rejected = self._is_auth_rejection(exc)
+            if auth_rejected:
+                logger.warning("WebSocket handshake rejected authentication (%s). Will force JWT refresh.", exc)
+            else:
+                logger.error("WebSocket connection failed: %s", exc)
+            self._schedule_reconnect(force_refresh=auth_rejected)
 
     async def _ensure_jwt(
         self,
         settings: AgentSettings,
         cloud_url: str,
+        *,
+        force_refresh: bool = False,
     ) -> AgentSettings:
-        """Verifica se o JWT está válido. Renova se expirado."""
+        """Verifica se o JWT está válido. Renova se expirado ou se force_refresh=True."""
 
-        if settings.jwt and not self._auth_service.is_jwt_expired(settings.jwt_expires_at):
+        if not force_refresh and settings.jwt and not self._auth_service.is_jwt_expired(settings.jwt_expires_at):
             logger.debug("JWT still valid")
             return settings
 
-        logger.info("JWT expired or missing. Authenticating...")
+        logger.info("JWT expired, missing, or rejected. Authenticating...")
 
         jwt_token, expires_at, env_id = await self._auth_service.renew_jwt(
             settings,
@@ -193,8 +210,15 @@ class CloudConnectionManager:
                     print(f"\n[WS RECEBIDO] Mensagem recebida via WebSocket: {raw}\n")
                 except Exception as exc:
                     if self._running:
-                        logger.warning("WebSocket receive error: %s", exc)
-                        await self._reconnect()
+                        auth_rejected = self._is_auth_rejection(exc)
+                        if auth_rejected:
+                            logger.warning(
+                                "WebSocket closed due to auth rejection (%s). Reconnecting with fresh JWT.",
+                                exc,
+                            )
+                        else:
+                            logger.warning("WebSocket receive error: %s", exc)
+                        await self._reconnect(force_refresh=auth_rejected)
                     return
 
                 message = parse_message(raw)
@@ -213,7 +237,7 @@ class CloudConnectionManager:
             if self._running:
                 await self._reconnect()
 
-    async def _reconnect(self) -> None:
+    async def _reconnect(self, *, force_refresh: bool = False) -> None:
         """Lógica de reconexão com backoff exponencial."""
 
         await self._ws_client.close()
@@ -233,13 +257,22 @@ class CloudConnectionManager:
 
         settings = self._load_settings()
         if settings and settings.environment_token_encrypted:
-            await self._connect_with_auth(settings)
+            await self._connect_with_auth(settings, force_refresh=force_refresh)
 
-    def _schedule_reconnect(self) -> None:
+    def _schedule_reconnect(self, *, force_refresh: bool = False) -> None:
         """Agenda reconexão em background."""
 
         if self._running:
-            asyncio.create_task(self._reconnect())
+            asyncio.create_task(self._reconnect(force_refresh=force_refresh))
+
+    @staticmethod
+    def _is_auth_rejection(exc: Exception) -> bool:
+        """Retorna True se o erro WebSocket indicar rejeição de autenticação/JWT."""
+        if isinstance(exc, ConnectionClosed) and exc.rcvd is not None:
+            return exc.rcvd.code == 1008
+        if isinstance(exc, InvalidStatus):
+            return exc.response.status_code in (401, 403)
+        return False
 
     def _get_backoff_delay(self) -> int:
         """Retorna o delay de backoff baseado no número de tentativas."""
